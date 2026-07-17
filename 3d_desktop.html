@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Desktop Workstation - Matrix Projection</title>
+    <style>
+        :root {
+            --bg-color: #040406;
+            --panel-bg: rgba(10, 12, 18, 0.9);
+            --chassis-color: #00aaff;
+            --text-color: #c5c5d5;
+            --border-color: #162030;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        .control-panel {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            backdrop-filter: blur(20px);
+            padding: 14px 24px;
+            border-radius: 30px;
+            display: flex;
+            gap: 24px;
+            align-items: center;
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.6);
+            z-index: 10;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .control-group label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: #5585b5;
+        }
+
+        .control-group input[type="range"] {
+            -webkit-appearance: none;
+            width: 120px;
+            background: #0f1424;
+            height: 4px;
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #00f3ff;
+            cursor: pointer;
+            box-shadow: 0 0 6px #00f3ff;
+        }
+
+        .checkbox-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #00f3ff;
+        }
+
+        .checkbox-container input {
+            cursor: pointer;
+            accent-color: #00f3ff;
+        }
+
+        .hud {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            pointer-events: none;
+            font-size: 11px;
+            line-height: 1.8;
+            letter-spacing: 1px;
+            color: #455065;
+        }
+        .hud span { color: #00f3ff; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <div class="hud">
+            WORKSPACE // TERMINAL_STATION_3D<br>
+            HARDWARE CONFIG: <span style="color: #00aaff;">MONITOR / PC TOWER / DESK</span><br>
+            MATRIX BUFFER: <span style="color: #00f3ff;">DEPTH CUE ACTIVE</span>
+        </div>
+
+        <canvas id="desktopCanvas"></canvas>
+
+        <div class="control-panel">
+            <div class="control-group">
+                <label for="fovSlider">Camera FOV</label>
+                <input type="range" id="fovSlider" min="400" max="800" value="600">
+            </div>
+
+            <div class="control-group">
+                <label for="speedSlider">Wave Speed</label>
+                <input type="range" id="speedSlider" min="1" max="5" value="3">
+            </div>
+
+            <label class="checkbox-container">
+                <input type="checkbox" id="autoCheck" checked>
+                Auto Orbit
+            </label>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('desktopCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const fovSlider = document.getElementById('fovSlider');
+        const speedSlider = document.getElementById('speedSlider');
+        const autoCheck = document.getElementById('autoCheck');
+
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+        
+        
+        let yaw = -0.5;
+        let pitch = 0.35;
+        let cameraDistance = 5.2; 
+        let fov = 600;
+        
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+        let runTime = 0;
+
+        window.addEventListener('resize', () => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        });
+
+        
+        fovSlider.addEventListener('input', (e) => fov = parseInt(e.target.value));
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', () => isDragging = false);
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            yaw += (e.clientX - prevMouse.x) * 0.006;
+            pitch = Math.max(-Math.PI/2.4, Math.min(Math.PI/2.4, pitch + (e.clientY - prevMouse.y) * 0.006));
+            prevMouse = { x: e.clientX, y: e.clientY };
+            autoCheck.checked = false;
+        });
+
+        
+        function project(x, y, z) {
+            let cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+            let x1 = x * cosY + z * sinY;
+            let z1 = -x * sinY + z * cosY;
+
+            let cosX = Math.cos(pitch), sinX = Math.sin(pitch);
+            let y2 = y * cosX - z1 * sinX;
+            let z2 = y * sinX + z1 * cosX;
+
+            let sz = z2 + cameraDistance;
+            return {
+                x: (x1 * fov) / sz + width / 2,
+                y: (-y2 * fov) / sz + height / 2,
+                zDepth: sz
+            };
+        }
+
+        function drawUniformLine(p1, p2, color, thickness = 1) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = thickness;
+            ctx.stroke();
+        }
+
+        function drawDepthLine(p1, p2) {
+            let avgDepth = (p1.zDepth + p2.zDepth) / 2;
+            let minD = cameraDistance - 1.8;
+            let maxD = cameraDistance + 1.8;
+            let t = (avgDepth - minD) / (maxD - minD);
+            t = Math.max(0, Math.min(1, t));
+
+            
+            let r = Math.round(0 + t * 255);
+            let g = Math.round(243 - t * 243);
+            let b = Math.round(255 - t * 85);
+            let thickness = 1.6 - t * 1.1;
+
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+            ctx.lineWidth = thickness;
+            ctx.stroke();
+        }
+
+        
+        function draw3DCircle(cx, cy, cz, radius, color) {
+            let resolution = 16;
+            let points = [];
+            for(let i=0; i<resolution; i++) {
+                let angle = (i / resolution) * Math.PI * 2;
+                
+                points.push(project(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle), cz));
+            }
+            for(let i=0; i<resolution; i++) {
+                drawUniformLine(points[i], points[(i+1)%resolution], color, 0.8);
+            }
+        }
+
+        
+        function renderLoop() {
+            ctx.fillStyle = '#040406';
+            ctx.fillRect(0, 0, width, height);
+
+            if (autoCheck.checked) yaw += 0.003;
+            runTime += 0.01 * parseInt(speedSlider.value);
+
+            const hwColor = 'rgba(0, 170, 255, 0.8)';
+            const hwMuted = 'rgba(0, 100, 180, 0.25)';
+
+            
+            
+            
+            let dW = 2.2, dD = 1.1, dY = -0.5;
+            let tLF = project(-dW, dY,  dD);
+            let tRF = project( dW, dY,  dD);
+            let tRB = project( dW, dY, -dD);
+            let tLB = project(-dW, dY, -dD);
+            
+            drawUniformLine(tLF, tRF, hwMuted, 1);
+            drawUniformLine(tRF, tRB, hwMuted, 1);
+            drawUniformLine(tRB, tLB, hwMuted, 1);
+            drawUniformLine(tLB, tLF, hwMuted, 1);
+
+            
+            let floorY = -1.4;
+            drawUniformLine(tLF, project(-dW, floorY,  dD), hwMuted, 1);
+            drawUniformLine(tRF, project( dW, floorY,  dD), hwMuted, 1);
+            drawUniformLine(tRB, project( dW, floorY, -dD), hwMuted, 1);
+            drawUniformLine(tLB, project(-dW, floorY, -dD), hwMuted, 1);
+
+            
+            
+            
+            
+            let mW = 1.2, mH = 0.7, mZ = -0.2;
+            let mBottomY = -0.1; 
+
+            let mTL = project(-mW, mBottomY + mH, mZ);
+            let mTR = project( mW, mBottomY + mH, mZ);
+            let mBR = project( mW, mBottomY,      mZ);
+            let mBL = project(-mW, mBottomY,      mZ);
+
+            let mTL_B = project(-mW, mBottomY + mH, mZ - 0.04);
+            let mTR_B = project( mW, mBottomY + mH, mZ - 0.04);
+            let mBR_B = project( mW, mBottomY,      mZ - 0.04);
+            let mBL_B = project(-mW, mBottomY,      mZ - 0.04);
+
+            
+            drawUniformLine(mTL, mTR, hwColor, 1.5);
+            drawUniformLine(mTR, mBR, hwColor, 1.5);
+            drawUniformLine(mBR, mBL, hwColor, 1.5);
+            drawUniformLine(mBL, mTL, hwColor, 1.5);
+
+            
+            drawUniformLine(mTL_B, mTR_B, hwMuted, 1);
+            drawUniformLine(mTR_B, mBR_B, hwMuted, 1);
+            drawUniformLine(mBR_B, mBL_B, hwMuted, 1);
+            drawUniformLine(mBL_B, mTL_B, hwMuted, 1);
+            
+            
+            drawUniformLine(mTL, mTL_B, hwMuted, 1);
+            drawUniformLine(mTR, mTR_B, hwMuted, 1);
+            drawUniformLine(mBR, mBR_B, hwMuted, 1);
+            drawUniformLine(mBL, mBL_B, hwMuted, 1);
+
+            
+            let sBaseLeft  = project(-0.2, dY, mZ - 0.2);
+            let sBaseRight = project( 0.2, dY, mZ - 0.2);
+            let sBaseBack  = project( 0.0, dY, mZ - 0.4);
+            let sHinge     = project( 0.0, mBottomY + 0.1, mZ - 0.02);
+
+            drawUniformLine(sBaseLeft, sBaseRight, hwMuted, 1);
+            drawUniformLine(sBaseRight, sBaseBack, hwMuted, 1);
+            drawUniformLine(sBaseBack, sBaseLeft, hwMuted, 1);
+            drawUniformLine(sBaseLeft, sHinge, hwMuted, 1);
+            drawUniformLine(sBaseRight, sHinge, hwMuted, 1);
+            drawUniformLine(sBaseBack, sHinge, hwMuted, 1);
+
+            
+            
+            
+            let bzInX = 0.05, bzInY = 0.05;
+            let scrActiveW = mW - bzInX;
+            let scrActiveH = mH - bzInY;
+
+            let steps = 14;
+            let displayGrid = [];
+
+            for(let r=0; r<=steps; r++) {
+                displayGrid[r] = [];
+                let pctY = r / steps;
+                let locY = (mBottomY + bzInY) + pctY * (scrActiveH - bzInY);
+
+                for(let c=0; c<=steps; c++) {
+                    let pctX = c / steps;
+                    let locX = -scrActiveW + pctX * (scrActiveW * 2);
+
+                    
+                    let waveX = locX * 3.5;
+                    let waveY = (locY - (mBottomY + mH/2)) * 3.5;
+                    let dispZ = 0.25 * Math.sin(waveX + runTime) * Math.cos(waveY - runTime * 0.8);
+
+                    
+                    if(r === 0 || r === steps || c === 0 || c === steps) {
+                        dispZ = 0;
+                    }
+
+                    displayGrid[r][c] = project(locX, locY, mZ + dispZ);
+                }
+            }
+
+            
+            for(let r=0; r<=steps; r++) {
+                for(let c=0; c<=steps; c++) {
+                    if (c < steps) drawDepthLine(displayGrid[r][c], displayGrid[r][c+1]);
+                    if (r < steps) drawDepthLine(displayGrid[r][c], displayGrid[r+1][c]);
+                    if (r < steps && c < steps) {
+                        drawDepthLine(displayGrid[r][c], displayGrid[r+1][c+1]);
+                        drawDepthLine(displayGrid[r+1][c], displayGrid[r][c+1]);
+                    }
+                }
+            }
+
+            
+            
+            
+            let pcX1 = 1.4, pcX2 = 1.8;
+            let pcY1 = dY,  pcY2 = dY + 0.95;
+            let pcZ1 = -0.4, pcZ2 = 0.5;
+
+            
+            let pcV = [
+                project(pcX1, pcY1, pcZ1), project(pcX2, pcY1, pcZ1), project(pcX2, pcY1, pcZ2), project(pcX1, pcY1, pcZ2), 
+                project(pcX1, pcY2, pcZ1), project(pcX2, pcY2, pcZ1), project(pcX2, pcY2, pcZ2), project(pcX1, pcY2, pcZ2)  
+            ];
+
+            
+            drawUniformLine(pcV[0], pcV[1], hwColor, 1); drawUniformLine(pcV[1], pcV[2], hwColor, 1);
+            drawUniformLine(pcV[2], pcV[3], hwColor, 1); drawUniformLine(pcV[3], pcV[0], hwColor, 1);
+            drawUniformLine(pcV[4], pcV[5], hwColor, 1); drawUniformLine(pcV[5], pcV[6], hwColor, 1);
+            drawUniformLine(pcV[6], pcV[7], hwColor, 1); drawUniformLine(pcV[7], pcV[4], hwColor, 1);
+            drawUniformLine(pcV[0], pcV[4], hwColor, 1); drawUniformLine(pcV[1], pcV[5], hwColor, 1);
+            drawUniformLine(pcV[2], pcV[6], hwColor, 1); drawUniformLine(pcV[3], pcV[7], hwColor, 1);
+
+            
+            let midPlateL = project(pcX1, dY + 0.45, pcZ1);
+            let midPlateR = project(pcX2, dY + 0.45, pcZ1);
+            drawUniformLine(midPlateL, midPlateR, hwMuted, 0.5);
+
+            
+            draw3DCircle((pcX1 + pcX2)/2, dY + 0.25, pcZ2, 0.15, hwColor);
+            draw3DCircle((pcX1 + pcX2)/2, dY + 0.70, pcZ2, 0.15, hwColor);
+
+            
+            
+            
+            
+            let ky = dY + 0.01;
+            let kx1 = -0.6, kx2 = 0.6;
+            let kz1 = 0.35, kz2 = 0.65;
+
+            let kb1 = project(kx1, ky, kz1); let kb2 = project(kx2, ky, kz1);
+            let kb3 = project(kx2, ky, kz2); let kb4 = project(kx1, ky, kz2);
+            drawUniformLine(kb1, kb2, hwColor, 1.2); drawUniformLine(kb2, kb3, hwColor, 1.2);
+            drawUniformLine(kb3, kb4, hwColor, 1.2); drawUniformLine(kb4, kb1, hwColor, 1.2);
+
+            
+            let rows = 4;
+            for(let i=1; i<rows; i++) {
+                let t = i / rows;
+                let zPos = kz1 + t * (kz2 - kz1);
+                drawUniformLine(project(kx1, ky + 0.02, zPos), project(kx2, ky + 0.02, zPos), hwMuted, 0.5);
+            }
+
+            
+            let mx = 0.85, mz = 0.5;
+            let mWidth = 0.08, mLength = 0.14;
+
+            let mouse1 = project(mx - mWidth, ky, mz - mLength);
+            let mouse2 = project(mx + mWidth, ky, mz - mLength);
+            let mouse3 = project(mx + mWidth, ky, mz + mLength);
+            let mouse4 = project(mx - mWidth, ky, mz + mLength);
+            let mousePeak = project(mx, ky + 0.04, mz); 
+
+            drawUniformLine(mouse1, mouse2, hwMuted, 1); drawUniformLine(mouse2, mouse3, hwMuted, 1);
+            drawUniformLine(mouse3, mouse4, hwMuted, 1); drawUniformLine(mouse4, mouse1, hwMuted, 1);
+            
+            drawUniformLine(mouse1, mousePeak, hwMuted, 0.8); drawUniformLine(mouse2, mousePeak, hwMuted, 0.8);
+            drawUniformLine(mouse3, mousePeak, hwMuted, 0.8); drawUniformLine(mouse4, mousePeak, hwMuted, 0.8);
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        renderLoop();
+    </script>
+</body>
+</html>
