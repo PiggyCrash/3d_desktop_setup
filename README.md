@@ -24,6 +24,3 @@ An interactive suite of immersive 3D wireframe and volumetric simulations built 
 - **Styling:** Custom Vanilla CSS with modern dark glassmorphism
 - **Logic:** Native JavaScript (ES6+)
 
-## 💻 How to Run
-
-Simply open any of the `.html` files in a modern web browser to interact with the visualizations.
