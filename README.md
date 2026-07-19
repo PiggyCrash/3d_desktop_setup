@@ -24,3 +24,7 @@ An interactive suite of immersive 3D wireframe and volumetric simulations built 
 - **Styling:** Custom Vanilla CSS with modern dark glassmorphism
 - **Logic:** Native JavaScript (ES6+)
 
+## 📄 License
+
+MIT License
+
